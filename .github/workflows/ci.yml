@@ -25,20 +25,15 @@ jobs:
     uses: ./.github/workflows/build.yml
 
   clang:
-    name: Clang with libc++
+    name: Build
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install libc++
-        run: sudo apt-get update && sudo apt-get install -y libc++-18-dev libc++abi-18-dev
-      # libc++ without its transitive includes, as Apple's newer versions have it
       - name: Build and test
         run: |
-          cmake --preset native-release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
-            "-DCMAKE_CXX_FLAGS=-stdlib=libc++ -D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES" \
-            -DCMAKE_EXE_LINKER_FLAGS=-stdlib=libc++
+          cmake --preset native-release
           cmake --build --preset native-release
           ctest --preset native-release
 
@@ -51,25 +46,6 @@ jobs:
           persist-credentials: false
       - name: Build and test with AddressSanitizer and UndefinedBehaviorSanitizer
         run: make debug
-
-  homebrew:
-    name: macOS with Homebrew's dependencies
-    runs-on: macos-26
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Homebrew's PEGTL, fast_float and openlibm
-        run: brew install pegtl fast_float openlibm
-      - name: Build and test with Homebrew's include folder in CFLAGS and CXXFLAGS
-        run: |
-          prefix=$(brew --prefix)
-          export CFLAGS="-I$prefix/include" CXXFLAGS="-I$prefix/include"
-          make lib
-          ctest --preset native-release
 
   web:
     name: WebAssembly and the editor

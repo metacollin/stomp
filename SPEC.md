@@ -1,25 +1,5 @@
 # stomp: a footprint description language
 
-*A stomp leaves a footprint. Files use the `.stomp` extension.*
-
-**Status: draft 1.** This document pins down the language you write and what it means.
-The engine that implements it is a C++20 library in [`src/`](src/), whose parser is
-built on PEGTL; [`demo/README.md`](demo/README.md) says what it leaves out. Where the
-syntax forces a decision about meaning, the spec states the default and marks it as a
-decision. Open items are
-collected in [§17 Open questions](#17-open-questions).
-
-The formal grammar is in [`grammar.peg`](grammar.peg), and worked examples are in
-[`examples/`](examples/). The 3D models and the automatic silk marks are drawn by a
-standard library written in stomp itself, in [`stdlib/`](stdlib/)
-([§13.5](#135-the-standard-library)). Every construct in this spec appears in at least one example
-file. Most appear in real parts; the rare ones are in
-[`examples/syntax_zoo.stomp`](examples/syntax_zoo.stomp), which isn't a real part and
-can double as a parser test later. Not every keyword *variant* is used; the grammar file
-is the authority on those.
-
----
-
 ## Table of contents
 
 1.  [Goals](#1-goals)
@@ -45,11 +25,11 @@ is the authority on those.
 
 ## 1. Goals
 
-stomp is a small language for describing electronic component footprints. From one
+Stomp is a small language for describing electronic component footprints. From one
 source file, it must be able to generate:
 
 - a **2D land pattern**: copper pads, drills, mask and paste, silkscreen, courtyard and
-  assembly outline;
+  assembly outline
 - optionally, a **3D model** of the part (body and leads) for MCAD export and board
   rendering.
 
@@ -59,12 +39,15 @@ There are two ways to write a footprint, and one footprint can mix them:
   datasheet gives a recommended land pattern, or when you're copying an existing one.
 - **Part mode:** describe the *component* (body size, pins per side, pitch, lead form,
   lead span, thermal pad, ...) and let the tool derive the land pattern (IPC-7351
-  style) and the 3D model. Explicit pads always override derived ones.
+  style) and the 3D model. Explicit pads always override derived ones. This is where stomp's true power is, as the footprint is **automatically generated from the part itself**.
 
-The main feature is **relational dimensioning**: you can place any object by saying it
+You know all those terrible dimensional drawings in datasheets that never have the dimension you need? So start calculating it using 12 vaguely related dimensions, and before you know it, you're in the bathroom with 3 mirrors staring at your butthole and questioning your life's decisions. Then, finally, you figure out where the pad for pin 3 really goes.
+
+Datasheets dimension their drawings as a labyrinth of offsets between whatever features the drafter chose. And the drafter is almost invariably a huge asshole.
+
+The main feature of stomp is **relational dimensioning**. You can place any object by saying it
 is some distance, in some direction, from another object. The distance can be measured
-**center to center, edge to edge, or mixed (center to edge)**. Datasheets dimension
-their drawings as a web of offsets between whatever features the drafter chose. stomp
+**center to center, edge to edge, or mixed (center to edge)**. Stomp
 lets you type those dimensions in *as drawn*, without converting them to a common
 origin by hand.
 

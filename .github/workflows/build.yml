@@ -1,0 +1,63 @@
+# The release archives, each built and tested on its platform with make dist: the library,
+# its header and the stomp tool. CI runs this on every push; a release attaches the archives.
+name: Build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: macos-universal
+            runner: macos-26
+          - platform: windows-x86_64
+            runner: windows-2025
+    steps:
+      # The tests read the files as committed, with LF line ends
+      - name: Keep line ends as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # GCC, CMake and Ninja from MSYS2. The tool is linked statically, so it runs without it.
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          update: true
+          install: git make
+          pacboy: gcc:p cmake:p ninja:p
+
+      - name: Build, test and package
+        if: runner.os != 'Windows'
+        run: |
+          make dist
+          ls build/dist/stomp-*-${{ matrix.platform }}.*
+
+      - name: Build, test and package
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          make dist
+          ls build/dist/stomp-*-${{ matrix.platform }}.*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stomp-${{ matrix.platform }}
+          path: build/dist/stomp-*
+          if-no-files-found: error

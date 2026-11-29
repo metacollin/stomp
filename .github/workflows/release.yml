@@ -1,0 +1,85 @@
+# A release, when a version tag is pushed (v0.1.0 for project(stomp VERSION 0.1.0) in
+# CMakeLists.txt; they must match): the archives for every platform (build.yml) and the web
+# editor, attached to a GitHub release with their SHA-256 sums. Run by hand from the
+# Actions tab, it builds and keeps everything with the run, without releasing.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag matches the version in CMakeLists.txt
+        run: |
+          version=$(sed -n 's/^project(stomp VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          echo "stomp $version"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but CMakeLists.txt has version $version"
+            exit 1
+          fi
+
+  packages:
+    name: Package
+    needs: version
+    uses: ./.github/workflows/build.yml
+
+  web:
+    name: Web editor
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/stomp-emscripten
+          key: emscripten-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/emscripten.lock') }}
+      - name: The committed engine is what the sources build
+        run: make check-wasm
+      - name: The editor's site and the one-file editor
+        run: make dist-web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stomp-web
+          path: build/dist/stomp-*
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [packages, web]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: stomp-*
+          path: dist
+          merge-multiple: true
+      - name: SHA-256 sums
+        working-directory: dist
+        run: |
+          sha256sum stomp-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "stomp ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag

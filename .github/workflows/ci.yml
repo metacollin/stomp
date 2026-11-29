@@ -1,0 +1,110 @@
+# On every push and pull request:
+#   - the release archives, built and tested on Linux (x86-64 and arm64), macOS and Windows
+#   - Clang with libc++, and the sanitizers
+#   - a Mac with Homebrew's PEGTL, fast_float and openlibm on the include path, as on many
+#     Macs: stomp must still build with the versions it pins
+#   - the WebAssembly build: the committed engine against a fresh build, the C++ tests as
+#     WebAssembly, the editor's tests, and the native tool against the WebAssembly one
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Package
+    uses: ./.github/workflows/build.yml
+
+  clang:
+    name: Clang with libc++
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install libc++
+        run: sudo apt-get update && sudo apt-get install -y libc++-18-dev libc++abi-18-dev
+      # libc++ without its transitive includes, as Apple's newer versions have it
+      - name: Build and test
+        run: |
+          cmake --preset native-release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+            "-DCMAKE_CXX_FLAGS=-stdlib=libc++ -D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES" \
+            -DCMAKE_EXE_LINKER_FLAGS=-stdlib=libc++
+          cmake --build --preset native-release
+          ctest --preset native-release
+
+  sanitizers:
+    name: Sanitizers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and test with AddressSanitizer and UndefinedBehaviorSanitizer
+        run: make debug
+
+  homebrew:
+    name: macOS with Homebrew's dependencies
+    runs-on: macos-26
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Homebrew's PEGTL, fast_float and openlibm
+        run: brew install pegtl fast_float openlibm
+      - name: Build and test with Homebrew's include folder in CFLAGS and CXXFLAGS
+        run: |
+          prefix=$(brew --prefix)
+          export CFLAGS="-I$prefix/include" CXXFLAGS="-I$prefix/include"
+          make lib
+          ctest --preset native-release
+
+  web:
+    name: WebAssembly and the editor
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/stomp-emscripten
+          key: emscripten-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/emscripten.lock') }}
+      - name: The committed engine is what the sources build
+        run: make check-wasm
+      - name: The C++ tests as WebAssembly
+        run: make test-wasm
+      - name: The editor's tests, the generated files and the model snapshot
+        run: make test-js
+
+  compare:
+    name: Native against WebAssembly
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/stomp-emscripten
+          key: emscripten-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/emscripten.lock') }}
+      - name: Every layer on the test corpus, and the math
+        run: make compare

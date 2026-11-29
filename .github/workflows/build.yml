@@ -23,7 +23,7 @@ jobs:
           - platform: macos-universal
             runner: macos-26
           - platform: windows-x86_64
-            runner: windows-2025
+            runner: windows-latest
     steps:
       # The tests read the files as committed, with LF line ends
       - name: Keep line ends as committed

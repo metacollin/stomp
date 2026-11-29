@@ -25,7 +25,7 @@ EMSCRIPTEN := $(EMSDK_ABS)/install/emscripten
 WITH_EM    := PATH="$(EMSCRIPTEN):$$PATH"
 WEB        := build/web
 DIST       := build/dist
-VERSION    := $(shell sed -n 's/^project(stomp VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+VERSION    := $(shell sed -n 's/^project.stomp VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 # Release archives: the tool linked statically on Linux and Windows; on a Mac, a universal
 # binary (arm64 and x86-64) for macOS 13.3 and later

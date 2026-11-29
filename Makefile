@@ -1,3 +1,35 @@
+# Shortcuts for building stomp. The build itself is CMake's (CMakePresets.json); this file
+# strings the steps together and fetches Emscripten when the WebAssembly build needs it.
+#
+#   make           the C++ library and the stomp tool, and the web editor (build/web)
+#   make help      every target
+#
+# Needs CMake 3.21 or later, Ninja, GCC or Clang, git and Node.js. The WebAssembly build
+# also needs Python 3, and the first time downloads the Emscripten build that
+# tools/emscripten.lock pins (about 250 MB, its hash checked) into EMSDK_DIR.
+
+## make [TARGET...] [NAME=VALUE...]
+##
+## Settings: EMSDK_DIR, where Emscripten goes (~/.cache/stomp-emscripten); PREFIX, where
+##           install puts stomp (/usr/local); PORT, serve's port (8000); NODE (node);
+##           DIST_FLAGS, CMake options for dist
+##
+## Targets:
+EMSDK_DIR ?= $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/stomp-emscripten
+PREFIX    ?= /usr/local
+PORT      ?= 8000
+NODE      ?= node
+
+EMSDK_ABS  := $(abspath $(EMSDK_DIR))
+EMSCRIPTEN := $(EMSDK_ABS)/install/emscripten
+WITH_EM    := PATH="$(EMSCRIPTEN):$$PATH"
+WEB        := build/web
+DIST       := build/dist
+VERSION    := $(shell sed -n 's/^project(stomp VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+
+# Release archives: the tool linked statically on Linux and Windows; on a Mac, a universal
+# binary (arm64 and x86-64) for macOS 13.3 and later
+ifeq ($(shell uname -s),Darwin)
   DIST_FLAGS ?= "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
 else
   DIST_FLAGS ?= -DSTOMP_STATIC_TOOL=ON

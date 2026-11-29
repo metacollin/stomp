@@ -7,8 +7,6 @@
 //   node demo/tools/snapshot.mjs --write         record the fixture again
 //   node demo/tools/snapshot.mjs --time          also print build times
 //   node demo/tools/snapshot.mjs --only TEXT     only footprints whose file or name holds TEXT
-//   node demo/tools/snapshot.mjs --against DIR   compare mesh by mesh with the engine in DIR
-//                                                (a copy of demo/js), vertex for vertex
 //
 // A record keeps, per mesh: name, kind, color, triangle and vertex counts, and
 // its surface's area, bounding box, centroid and second moments. The moments
@@ -16,14 +14,13 @@
 // or on how a flat face is split into triangles. Leads are summed into one
 // entry, with the first few kept in full.
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { engine as wasmEngine } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const demo = resolve(here, '..');
 const repo = resolve(demo, '..');
-const require = createRequire(import.meta.url);
 export const FIXTURE = join(demo, 'test', 'fixtures', 'models.jsonl');
 export const CORPUS = join(demo, 'test', 'fixtures', 'corpus.stomp');
 
@@ -35,11 +32,10 @@ export function sources() {
   return list;
 }
 
-/** The engine in a directory: { compile, M }. */
-export function engine(dir) {
-  const d = resolve(dir || join(demo, 'js'));
-  for (const k of Object.keys(require.cache)) if (k.startsWith(d)) delete require.cache[k];
-  return { compile: require(join(d, 'compile.js')).compile, M: require(join(d, 'model3d.js')) };
+/** The engine: { compile, M }. */
+export function engine() {
+  const E = wasmEngine();
+  return { compile: E.compile, M: E.model3d };
 }
 
 const r5 = (v) => { const r = Math.round(v * 1e5) / 1e5; return Object.is(r, -0) ? 0 : r; };
@@ -185,37 +181,6 @@ export function compare(oldRecs, newRecs) {
   return out;
 }
 
-/** Mesh-by-mesh comparison with another engine: every vertex, normal and index. */
-function against(dir, only) {
-  const A = engine(dir), B = engine();
-  let n = 0, bad = 0;
-  for (const { file, text } of sources()) {
-    const ca = A.compile(text, { cache: false }), cb = B.compile(text, { cache: false });
-    for (let i = 0; i < ca.footprints.length; i++) {
-      const fa = ca.footprints[i], fb = cb.footprints[i];
-      if (only && !`${file}:${fa.name}`.includes(only)) continue;
-      if (!fa.result || !fb || !fb.result) continue;
-      n++;
-      const ma = A.M.build(fa.result, {}), mb = B.M.build(fb.result, {});
-      const msgs = [];
-      if (ma.meshes.length !== mb.meshes.length) msgs.push(`${ma.meshes.length} meshes -> ${mb.meshes.length}`);
-      for (let j = 0; j < Math.min(ma.meshes.length, mb.meshes.length) && msgs.length < 8; j++) {
-        const x = ma.meshes[j], y = mb.meshes[j];
-        if (x.name !== y.name || x.kind !== y.kind) { msgs.push(`mesh ${j}: ${x.name}/${x.kind} -> ${y.name}/${y.kind}`); continue; }
-        if (hexOf(x.color) !== hexOf(y.color) || x.metal !== y.metal) msgs.push(`${x.name}: color ${hexOf(x.color)}/${x.metal} -> ${hexOf(y.color)}/${y.metal}`);
-        if (x.pos.length !== y.pos.length || x.idx.length !== y.idx.length) { msgs.push(`${x.name}: ${x.pos.length / 3} vertices, ${x.idx.length / 3} triangles -> ${y.pos.length / 3}, ${y.idx.length / 3}`); continue; }
-        let dp = 0, dn = 0, di = 0;
-        for (let k = 0; k < x.pos.length; k++) { dp = Math.max(dp, Math.abs(x.pos[k] - y.pos[k])); dn = Math.max(dn, Math.abs(x.nrm[k] - y.nrm[k])); }
-        for (let k = 0; k < x.idx.length; k++) if (x.idx[k] !== y.idx[k]) di++;
-        if (dp > 1e-5 || dn > 1e-4 || di) msgs.push(`${x.name}: positions off by ${dp.toExponential(2)}, normals by ${dn.toExponential(2)}, ${di} indices differ`);
-      }
-      if (msgs.length) { bad++; console.log(`${file}:${fa.name}\n  ${msgs.join('\n  ')}`); }
-    }
-  }
-  console.log(`${n} footprints compared, ${bad} differ`);
-  return bad;
-}
-
 function timings() {
   const E = engine();
   const all = sources();
@@ -243,7 +208,6 @@ function main() {
   const args = process.argv.slice(2);
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
   const only = opt('--only');
-  if (args.includes('--against')) process.exit(against(opt('--against'), only) ? 1 : 0);
   if (args.includes('--write')) {
     const recs = recordAll();
     writeFileSync(FIXTURE, recs.map((r) => JSON.stringify(r)).join('\n') + '\n');

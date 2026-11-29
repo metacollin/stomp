@@ -1,0 +1,11 @@
+# The Emscripten build stomp's WebAssembly is made with: an official build from the
+# emscripten-releases project, the same kind emsdk installs (emsdk install <releases>).
+# tools/get-emscripten.sh downloads the one for this machine, checks its sha256 and sets
+# it up; the Makefile runs it when it needs Emscripten.
+version=7.0.2-git
+emscripten=26fa03e2ad5aba9a2be222c83cc980824fa3c0b1
+releases=4adad84710b4a3e4069d0bd118d66883158015e0
+linux-x86_64=67b33e75587aaf0a59641042799efd77e42d008ed5e1be97e9e51dd6f74739dd
+linux-arm64=c531732aa2763978cb3f74a51dbfdf97fa0a3f7ef4dd64c14a985c20db4589b5
+mac-x86_64=10f04a797d55b9533b832beda8398b430ae5a1b1d88472c8ca04ed28ba94fee3
+mac-arm64=0dc8a6c76ece713aad27005a97fbdf64d4611b8634e029c6cd22d750bbadfc69

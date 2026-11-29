@@ -1,12 +1,18 @@
-# stomp
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/stomp-logo-dark.svg">
+    <img alt="stomp" src="docs/logo/stomp-logo.svg" width="250">
+  </picture>
+</h1>
 
 A small language for describing PCB footprints. One `.stomp` file gives you the
 **2D land pattern** (copper, mask, paste, silk, courtyard, assembly) and, if you want
 it, a **3D model** of the part.
 
 > **Status: early.** The language is written down in [`SPEC.md`](SPEC.md), with the
-> formal grammar in [`grammar.peg`](grammar.peg). stomp itself runs in the browser:
-> the editor in [`demo/`](demo/) parses, checks, draws and exports every part of it.
+> formal grammar in [`grammar.peg`](grammar.peg). The engine that implements it is a
+> C++20 library with a command-line tool, and the editor in [`demo/`](demo/) runs the
+> same engine in the browser as WebAssembly.
 
 ## The editor
 
@@ -22,6 +28,68 @@ opens them again. The libraries in the file picker each build a whole family of
 footprints from tables: chip passives, SOT, SOP, QFP, QFN, DFN, BGA and CGA, diodes,
 tantalums, polymer caps, power inductors, crystals, LEDs, DIPs and pin headers. See
 [`demo/README.md`](demo/README.md) for how it's built and tested.
+
+## The command-line tool and the C++ library
+
+The engine is a C++20 library in [`src/`](src/), built with CMake, and `stomp` is its
+command-line tool. The editor runs the same C++ compiled to WebAssembly. To build both:
+
+```sh
+make                 # the library and build/native-release/stomp, and the editor in build/web
+make test            # the C++ tests, the editor's tests, the generated files, the model snapshot
+make help            # the other targets: debug, test-wasm, compare, check, install, serve, ...
+```
+
+That needs CMake 3.21 or later, Ninja, GCC or Clang (on a Mac, Xcode's, for macOS 13.3
+or later), git and Node.js; it's built and tested with GCC 13, Clang 18 (with libstdc++
+and with libc++) and Emscripten 7. The WebAssembly build also needs Python 3,
+and the first `make` downloads the Emscripten build [`tools/emscripten.lock`](tools/emscripten.lock)
+pins (for Linux or macOS, x86-64 or arm64), checks its hash, and keeps it in
+`~/.cache/stomp-emscripten` (`EMSDK_DIR` to change that). The Makefile only strings
+CMake's presets together, so `cmake --preset native-release` and
+`cmake --build --preset native-release` build the library on their own.
+
+CMake fetches the three dependencies from their repositories, each pinned to the commit
+of a release ([`cmake/Dependencies.cmake`](cmake/Dependencies.cmake)): [PEGTL](https://github.com/taocpp/PEGTL)
+3.2.7, the parser library; [fast_float](https://github.com/fastfloat/fast_float) 8.3.3, which
+reads decimal numbers (as `std::from_chars` does, but Apple's C++ library has that only
+from macOS 26); and [openlibm](https://github.com/JuliaMath/openlibm) 0.8.8, whose sine,
+cosine and arc functions are compiled into stomp. Copies installed on your system are
+never used: Homebrew's PEGTL, for one, is version 4, which stomp's parser isn't written for. A platform's own math library
+differs from another's in the last bit now and then; with openlibm built in, every
+platform and the browser compute the same numbers, so the tool and the editor give the
+same footprints, digit for digit.
+
+The tool checks files, writes KiCad libraries and exports 3D models:
+
+```sh
+stomp check parts.stomp                      # problems, as FILE:LINE:COLUMN: error: MESSAGE
+stomp build parts.stomp -o Parts.pretty      # a KiCad 9 library, each 3D model embedded
+stomp model parts.stomp --footprint SOIC-8 --vrml soic8.wrl --stl soic8.stl
+```
+
+`check` exits with status 1 when a file has errors, so it can run in a build or in CI.
+`build` writes each footprint without errors as a `.kicad_mod` file: the same files the
+editor's **Export to KiCad** makes. From C++, add stomp with `add_subdirectory` and link
+`stomp::stomp`:
+
+```cpp
+#include <stomp/stomp.hpp>
+
+const stomp::Compiled out = stomp::compile(text);    // UTF-8 or UTF-16
+for (const stomp::Diagnostic& d : out.diagnostics)
+  std::printf("%zu:%zu: %s\n", d.line, d.column, d.message.c_str());
+for (const stomp::Footprint& fp : out.footprints)
+  if (fp.ok()) save(fp.kicad());                     // also fp.vrml() and fp.stl()
+```
+
+The editor's engine, [`demo/js/stomp-core.js`](demo/js/stomp-core.js), is committed, so
+the editor itself needs no build; `make web` rebuilds it, and `make check-wasm` checks
+that the committed file is what a fresh build makes. `make compare` runs
+[`tests/compare/`](tests/compare/), which compares the native tool with the WebAssembly
+build layer by layer (tokens, syntax trees, results, KiCad files, meshes) on the
+examples, the library, the docs' code and the sources the tests compile, and their math
+on two million samples: they agree byte for byte.
 
 ## Documentation
 
